@@ -42,6 +42,47 @@ Uma linha por requisição (ou a cada `LOG_EVERY`).
 | `Inference_us` | µs | Cálculo do FIS. |
 | `Handler_us` | µs | Da entrada no handler até a resposta pronta. |
 
+## Logs do coletor (CPU e rede)
+
+`Pod_CPU_<início, UTC>[_Exp_<EXP_NAME>]_node_<nó>.csv` e `Pod_Net_…`, um par por nó. Uma linha por pod por amostra (`SAMPLE_MS`, padrão 100 ms) em cada arquivo; as duas linhas de um pod vêm da mesma leitura, então os arquivos se cruzam exatamente por (`Timestamp_us`, `Pod`). Os valores são deltas dos contadores do kernel no intervalo, exceto `Tcp_CurrEstab`; as taxas ficam para a análise. Os contadores de rede cobrem todo o namespace de rede do pod, incluindo as probes. A primeira leitura de um pod, e a leitura após um reset dos contadores, só definem a base.
+
+Colunas nos dois arquivos:
+
+| Coluna | Unidade | Descrição |
+|--------|---------|-----------|
+| `TimestampFormat_us`, `Timestamp_us` | – | Fim do intervalo (leitura dos contadores). |
+| `Node`, `Pod` | – | Nó e pod (igual ao `Pod` do log do controlador). |
+| `SampleTime_us` | µs | Intervalo medido desde a linha anterior deste pod. |
+| `ConfigSampleTime_us` | µs | Período configurado. |
+| `PodsOnNode` | – | Pods da aplicação em execução no nó. |
+
+Arquivo de CPU:
+
+| Coluna | Unidade | Descrição |
+|--------|---------|-----------|
+| `CPU_usage_us` | µs | Tempo de CPU do pod. Milicores = `CPU_usage_us / SampleTime_us × 1000`. |
+| `CPU_throttled_us`, `CPU_nr_throttled` | µs, – | Tempo limitado pelo limite de CPU; períodos CFS limitados. |
+
+Arquivo de rede:
+
+| Coluna | Unidade | Descrição |
+|--------|---------|-----------|
+| `Rx_bytes`, `Rx_packets`, `Rx_drops`, `Tx_bytes`, `Tx_packets` | B, – | Interface do pod (`eth0`). |
+| `Tcp_ActiveOpens`, `Tcp_PassiveOpens` | – | Conexões abertas pelo pod / aceitas nele. Com uma conexão por requisição, `Tcp_PassiveOpens` = requisições recebidas. |
+| `Tcp_RetransSegs` | – | Segmentos retransmitidos. |
+| `Tcp_ListenOverflows`, `Tcp_ListenDrops` | – | Conexões descartadas porque a fila de accept (backlog do `listen`) estava cheia. |
+| `Tcp_CurrEstab` | – | Conexões estabelecidas no momento da leitura (instantâneo). |
+
+## Eventos dos pods
+
+`Pod_Events_<início, UTC>[_Exp_<EXP_NAME>]_node_<nó>.csv`. Cada nó registra os próprios pods; juntos, os arquivos cobrem todo o Deployment. Horário = quando o coletor viu a mudança pelo watch da API.
+
+| Coluna | Descrição |
+|--------|-----------|
+| `TimestampFormat_us`, `Timestamp_us`, `Node`, `Pod` | Como acima. |
+| `Event` | `added` (escalonado no nó), `existing` (já existia quando o coletor iniciou), `phase`, `ready`, `not_ready`, `terminating`, `deleted`. |
+| `Phase`, `Ready` | Fase e prontidão (0/1) do pod após o evento. |
+
 ## Cruzamento
 
 ```python

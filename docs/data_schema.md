@@ -42,6 +42,47 @@ One row per request (or every `LOG_EVERY`).
 | `Inference_us` | µs | FIS computation. |
 | `Handler_us` | µs | Handler entry to response ready. |
 
+## Collector logs (CPU and network)
+
+`Pod_CPU_<start, UTC>[_Exp_<EXP_NAME>]_node_<node>.csv` and `Pod_Net_…`, one pair per node. One row per pod per sample (`SAMPLE_MS`, default 100 ms) in each file; both rows of a pod come from the same reading, so the files join exactly on (`Timestamp_us`, `Pod`). Values are deltas of kernel counters over the interval, except `Tcp_CurrEstab`; rates are left to the analysis. Network counters cover the pod's whole network namespace, probes included. A pod's first reading, and the reading after a counter reset, only set a baseline.
+
+Columns in both files:
+
+| Column | Unit | Description |
+|--------|------|-------------|
+| `TimestampFormat_us`, `Timestamp_us` | – | End of the interval (counters read). |
+| `Node`, `Pod` | – | Node and pod (same as the controller log's `Pod`). |
+| `SampleTime_us` | µs | Measured interval since this pod's previous row. |
+| `ConfigSampleTime_us` | µs | Configured period. |
+| `PodsOnNode` | – | Application pods running on the node. |
+
+CPU file:
+
+| Column | Unit | Description |
+|--------|------|-------------|
+| `CPU_usage_us` | µs | CPU time of the pod. Millicores = `CPU_usage_us / SampleTime_us × 1000`. |
+| `CPU_throttled_us`, `CPU_nr_throttled` | µs, – | Time throttled by the CPU limit; throttled CFS periods. |
+
+Network file:
+
+| Column | Unit | Description |
+|--------|------|-------------|
+| `Rx_bytes`, `Rx_packets`, `Rx_drops`, `Tx_bytes`, `Tx_packets` | B, – | Pod interface (`eth0`). |
+| `Tcp_ActiveOpens`, `Tcp_PassiveOpens` | – | Connections opened by / accepted in the pod. With one connection per request, `Tcp_PassiveOpens` = requests received. |
+| `Tcp_RetransSegs` | – | Retransmitted segments. |
+| `Tcp_ListenOverflows`, `Tcp_ListenDrops` | – | Connections dropped because the accept queue (listen backlog) was full. |
+| `Tcp_CurrEstab` | – | Established connections at the read (instantaneous). |
+
+## Pod events log
+
+`Pod_Events_<start, UTC>[_Exp_<EXP_NAME>]_node_<node>.csv`. Each node logs its own pods; together the files cover the whole Deployment. Time = when the collector saw the change through the API watch.
+
+| Column | Description |
+|--------|-------------|
+| `TimestampFormat_us`, `Timestamp_us`, `Node`, `Pod` | As above. |
+| `Event` | `added` (scheduled on the node), `existing` (already there when the collector started), `phase`, `ready`, `not_ready`, `terminating`, `deleted`. |
+| `Phase`, `Ready` | Pod phase and readiness (0/1) after the event. |
+
 ## Joining
 
 ```python

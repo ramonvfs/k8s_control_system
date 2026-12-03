@@ -12,7 +12,7 @@ Environment for evaluating fuzzy controllers deployed as horizontally scalable s
  │  ctrl thread ── e, ed ───────┼────────►│        ▼                         │
  │        ▲     ◄── s, pod ─────┼─────────│  K replicas of fuzzy-ctrl-cpp    │
  │        └─ v = sat(v + s)     │         │  (FIM + per-pod CSV log)         │
- │  CSV: one row per request    │         │ fastcollector: node CPU/network  │
+ │  CSV: one row per request    │         │ fastcollector: pod CPU/net/TCP   │
  └──────────────────────────────┘         └──────────────────────────────────┘
 ```
 

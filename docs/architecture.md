@@ -8,7 +8,7 @@
 |-----------|---------|------|
 | Plants | Load-generator host; *M* processes, one per client | `plants/` |
 | Fuzzy controller | Kubernetes Deployment, *K* replicas, NodePort Service `:30005` | `controllers/fuzzy_cpp/` |
-| Metrics collector | DaemonSet, CPU/network of pods labelled `app=fuzzy-ctrl` | image `ramonvfs/fastcollector:v1` |
+| Metrics collector | DaemonSet, one per node: per-pod CPU, network and TCP counters of pods labelled `app=fuzzy-ctrl`, and their lifecycle events | [fastCollector](https://github.com/ramonvfs/fastCollector) (Go), image `ramonvfs/fastcollector:v2` |
 
 The controller is stateless: each request carries everything needed (the plant keeps the previous error and the integrated control input), so any replica can serve any request.
 
