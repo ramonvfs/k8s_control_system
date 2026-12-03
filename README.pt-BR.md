@@ -12,7 +12,7 @@ Ambiente para avaliar controladores fuzzy implantados como serviços escaláveis
  │  thread ctrl ── e, ed ───────┼────────►│        ▼                         │
  │        ▲     ◄── s, pod ─────┼─────────│  K réplicas de fuzzy-ctrl-cpp    │
  │        └─ v = sat(v + s)     │         │  (FIM + log CSV por pod)         │
- │  CSV: uma linha por requisição│        │ fastcollector: CPU/rede por nó   │
+ │  CSV: uma linha por requisição│        │ fastcollector: CPU/rede por pod  │
  └──────────────────────────────┘         └──────────────────────────────────┘
 ```
 

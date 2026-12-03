@@ -8,7 +8,7 @@
 |------------|-----------|--------|
 | Plantas | Máquina geradora de carga; *M* processos, um por cliente | `plants/` |
 | Controlador fuzzy | Deployment do Kubernetes, *K* réplicas, Service NodePort `:30005` | `controllers/fuzzy_cpp/` |
-| Coletor de métricas | DaemonSet, CPU/rede dos pods com label `app=fuzzy-ctrl` | imagem `ramonvfs/fastcollector:v1` |
+| Coletor de métricas | DaemonSet, um por nó: contadores de CPU, rede e TCP por pod com label `app=fuzzy-ctrl` e eventos do ciclo de vida desses pods | [fastCollector](https://github.com/ramonvfs/fastCollector) (Go), imagem `ramonvfs/fastcollector:v2` |
 
 O controlador não guarda estado: cada requisição leva tudo o que é necessário (a planta mantém o erro anterior e a entrada de controle integrada), então qualquer réplica atende qualquer requisição.
 

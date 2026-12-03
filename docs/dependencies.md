@@ -15,6 +15,7 @@
 | | scikit-fuzzy | 0.5.0 | BSD-3 |
 | | NumPy, SciPy, NetworkX | 2.2.6, 1.15.3, 3.4.2 | BSD-3 |
 | Infrastructure | Kubernetes (Deployment, NodePort Service, DaemonSet) | – | Apache-2.0 |
-| | `ramonvfs/fastcollector` | v1 (external) | – |
+| Collector ([fastCollector](https://github.com/ramonvfs/fastCollector)) | Go | 1.26 | BSD-3 |
+| | [client-go](https://github.com/kubernetes/client-go) (informer) | 0.36.0 | Apache-2.0 |
 
 Images: C++ controller built on `alpine:3.19` (multi-stage, runtime ≈ 12 MB); Python controller on `python:3.10-alpine`. Plants on Debian/Ubuntu: `apt install build-essential libcurl4-openssl-dev`.
