@@ -24,7 +24,7 @@ Ambiente para avaliar controladores fuzzy implantados como serviços escaláveis
 | `fuzzy-ctrl.yaml`, `collector.yaml` | Manifestos Kubernetes (controlador, coletor de métricas). |
 | `scripts/config.env` | Ambiente das plantas usado por `make run_*`. |
 
-Documentação: [arquitetura](docs/pt-BR/architecture.md) · [plantas](docs/pt-BR/plants.md) · [controlador](docs/pt-BR/controller.md) · [esquema dos dados](docs/pt-BR/data_schema.md) · [dependências](docs/pt-BR/dependencies.md)
+Documentação: [arquitetura](docs/pt-BR/architecture.md) · [plantas](docs/pt-BR/plants.md) · [controlador](docs/pt-BR/controller.md) · [esquema dos dados](docs/pt-BR/data_schema.md) · [dependências](docs/pt-BR/dependencies.md) · [telemetria em tempo real](docs/pt-BR/telemetry.md)
 
 ### Início rápido
 

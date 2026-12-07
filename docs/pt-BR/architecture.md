@@ -60,3 +60,5 @@ Para tornar permanente, use `/etc/sysctl.d/99-loadgen.conf`. Para acompanhar: `s
 | `TimestampFormat_us`, `Timestamp_us` | tempo real, UTC | Comparável entre máquinas só com NTP. |
 | RTT, tempos de laço e de atendimento, `ElapsedTime_us` | monotônico | Durações; imunes a ajustes do relógio. |
 | `t` | tempo de simulação | Por planta, começa em 0. |
+
+Antes de cada rodada, `scripts/check_env.sh` confere (só leitura) as portas acima no gerador de carga, o uso do conntrack nos nós e a sincronização do chrony em ambos (offset ≤ 1 ms, mesma referência): `scripts/check_env.sh --role gen gen1 gen2` e `scripts/check_env.sh --role node node-a node-b` via ssh, ou sem hosts para a máquina local. Sai com 1 se houver FAIL.

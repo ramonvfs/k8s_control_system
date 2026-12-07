@@ -1,8 +1,10 @@
 #include "plant.h"
 #include "network.h"
 #include "solver.h"
+#include "plant_telemetry.h"
 
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -39,6 +41,7 @@ static const plant_model_t *g_model;
 static plant_config_t g_cfg;
 static shared_state_t g_shared;
 static volatile sig_atomic_t g_running = 1;
+static plant_telemetry_t *g_tel;    /* NULL when telemetry is disabled */
 
 /* ------------------------------------------------------------------------ */
 /* Helpers                                                                  */
@@ -52,6 +55,10 @@ static void on_signal(int sig) {
 static double env_double(const char *name, double def) {
     const char *v = getenv(name);
     return (v && *v) ? atof(v) : def;
+}
+
+static uint64_t ts_ns(const struct timespec *ts) {
+    return (uint64_t)ts->tv_sec * NSEC_PER_SEC + (uint64_t)ts->tv_nsec;
 }
 
 static double ts_diff_ms(const struct timespec *end, const struct timespec *start) {
@@ -154,6 +161,9 @@ static void *simulation_thread(void *arg) {
     const plant_model_t *m = g_model;
     double x[PLANT_MAX_STATES] = {0};
     double t = 0.0;
+    /* Telemetry accumulators (this thread is their only writer). */
+    double iae = 0.0, ise = 0.0, saturated_s = 0.0, held_s = 0.0;
+    uint64_t steps = 0;
 
     struct timespec next_cycle;
     clock_gettime(CLOCK_MONOTONIC, &next_cycle);
@@ -167,6 +177,30 @@ static void *simulation_thread(void *arg) {
         t += m->dt;
 
         double sp = m->setpoint(g_cfg.exp_type, t);
+
+        if (g_tel) {
+            /* Error normalized by the setpoint, so car, motor and tank are
+             * comparable in the same reward. */
+            double y = x[m->output_index];
+            double scale = fabs(sp) > 1e-9 ? fabs(sp) : 1.0;
+            double en = (sp - y) / scale;
+            iae += fabs(en) * m->dt;
+            ise += en * en * m->dt;
+            if (u <= m->u_min || u >= m->u_max) saturated_s += m->dt;
+            if (tel_load(&g_tel->last_failed)) held_s += m->dt;
+            steps++;
+
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            tel_store(&g_tel->iae, tel_d2u(iae));
+            tel_store(&g_tel->ise, tel_d2u(ise));
+            tel_store(&g_tel->saturated_s, tel_d2u(saturated_s));
+            tel_store(&g_tel->held_s, tel_d2u(held_s));
+            tel_store(&g_tel->setpoint, tel_d2u(sp));
+            tel_store(&g_tel->y, tel_d2u(y));
+            tel_store(&g_tel->sim_steps, steps);
+            tel_store(&g_tel->heartbeat_ns, ts_ns(&now));
+        }
 
         pthread_mutex_lock(&g_shared.mutex);
         memcpy(g_shared.x, x, sizeof(double) * m->state_dim);
@@ -212,6 +246,7 @@ static void *control_thread(void *arg) {
     double prev_error = 0.0;
     double v = 0.0;
     unsigned long seq = 0;
+    double rtt_sum_ms = 0.0;    /* telemetry accumulator */
     long long period_ns = (long long)(g_cfg.request_period_ms * 1000000.0);
 
     struct timespec start, loop_start, prev_loop_start, req_start, req_end, last_flush, deadline;
@@ -252,6 +287,21 @@ static void *control_thread(void *arg) {
         pthread_mutex_lock(&g_shared.mutex);
         g_shared.u = v;
         pthread_mutex_unlock(&g_shared.mutex);
+
+        if (g_tel) {
+            if (reply.ok) {
+                int b = tel_rtt_bucket(rtt_ms);
+                tel_store(&g_tel->rtt_hist[b], g_tel->rtt_hist[b] + 1);
+                rtt_sum_ms += rtt_ms;
+                tel_store(&g_tel->rtt_sum_ms, tel_d2u(rtt_sum_ms));
+                tel_store(&g_tel->req_ok, g_tel->req_ok + 1);
+                tel_store(&g_tel->last_ok_ns, ts_ns(&req_end));
+            } else {
+                tel_store(&g_tel->req_fail, g_tel->req_fail + 1);
+            }
+            tel_store(&g_tel->last_failed, reply.ok ? 0 : 1);
+            tel_store(&g_tel->v, tel_d2u(v));
+        }
 
         if (seq % g_cfg.log_every == 0) {
             char wall_str[64];
@@ -324,6 +374,10 @@ int plant_run(const plant_model_t *model, int argc, char *argv[]) {
         return 1;
     }
 
+    g_tel = telemetry_open(g_cfg.client_id, model->name);
+    printf("Telemetry:           %s\n", g_tel ? TELEMETRY_DIR "/<client id>" : "off");
+    fflush(stdout);
+
     pthread_t thread_sim, thread_ctrl;
     pthread_create(&thread_sim, NULL, simulation_thread, NULL);
     pthread_create(&thread_ctrl, NULL, control_thread, NULL);
@@ -332,6 +386,7 @@ int plant_run(const plant_model_t *model, int argc, char *argv[]) {
     g_running = 0;
     pthread_join(thread_sim, NULL);
 
+    telemetry_close(g_tel);
     pthread_mutex_destroy(&g_shared.mutex);
     network_global_cleanup();
     return 0;
