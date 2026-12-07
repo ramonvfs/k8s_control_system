@@ -60,3 +60,5 @@ Persist in `/etc/sysctl.d/99-loadgen.conf`. Monitor with `ss -Htan state time-wa
 | `TimestampFormat_us`, `Timestamp_us` | realtime, UTC | Comparable across hosts only with NTP. |
 | RTT, loop and service times, `ElapsedTime_us` | monotonic | Durations; immune to clock changes. |
 | `t` | simulation time | Per plant, starts at 0. |
+
+Before each run, `scripts/check_env.sh` checks (read-only) the port settings above on the load generator, conntrack usage on the nodes and chrony sync on both (offset ≤ 1 ms, same reference): `scripts/check_env.sh --role gen gen1 gen2` and `scripts/check_env.sh --role node node-a node-b` over ssh, or without hosts for the local machine. Exits 1 on any FAIL.
