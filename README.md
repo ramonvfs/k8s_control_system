@@ -24,7 +24,7 @@ Environment for evaluating fuzzy controllers deployed as horizontally scalable s
 | `fuzzy-ctrl.yaml`, `collector.yaml` | Kubernetes manifests (controller, metrics collector). |
 | `scripts/config.env` | Plant environment used by `make run_*`. |
 
-Documentation: [architecture](docs/architecture.md) · [plants](docs/plants.md) · [controller](docs/controller.md) · [data schema](docs/data_schema.md) · [dependencies](docs/dependencies.md)
+Documentation: [architecture](docs/architecture.md) · [plants](docs/plants.md) · [controller](docs/controller.md) · [data schema](docs/data_schema.md) · [dependencies](docs/dependencies.md) · [real-time telemetry](docs/telemetry.md)
 
 ### Quick start
 

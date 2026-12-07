@@ -59,5 +59,6 @@ plants/bin/<car|dc_motor|tank> [exp_type=1] [arquivo_csv=<planta>_network_log.cs
 | `HTTP_KEEPALIVE` (`0`) | 1 = reutiliza a conexão TCP. |
 | `HTTP_TIMEOUT_MS` (`0`) | Timeout da requisição; 0 = nenhum. |
 | `LOG_EVERY` (`1`) | Grava uma linha a cada N iterações. |
+| `TELEMETRY` (`1`) | `0` desliga os contadores em tempo real em `/dev/shm/plants/` ([telemetria](telemetry.md)). |
 
 A configuração é impressa na saída padrão ao iniciar. `DURATION_S` é verificado após cada requisição. O CSV é gravado em disco a cada segundo e ao sair.

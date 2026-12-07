@@ -59,5 +59,6 @@ plants/bin/<car|dc_motor|tank> [exp_type=1] [csv_file=<plant>_network_log.csv]
 | `HTTP_KEEPALIVE` (`0`) | 1 = reuse the TCP connection. |
 | `HTTP_TIMEOUT_MS` (`0`) | Request timeout; 0 = none. |
 | `LOG_EVERY` (`1`) | Log one row every N iterations. |
+| `TELEMETRY` (`1`) | `0` disables the real-time counters in `/dev/shm/plants/` ([telemetry](telemetry.md)). |
 
 The configuration is printed to stdout at startup. `DURATION_S` is checked after each request. The CSV is flushed every second and on exit.
