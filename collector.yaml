@@ -49,7 +49,7 @@ spec:
       containers:
       - name: fastcollector
         image: ramonvfs/fastcollector:v2
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always    # nodes may hold an older image under the same tag
         securityContext:
           privileged: true   # read other processes' /proc/<pid>/net
         env:
