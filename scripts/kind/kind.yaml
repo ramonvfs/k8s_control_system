@@ -1,0 +1,10 @@
+# Local test cluster: 1 control-plane + 2 workers. The controller NodePort
+# (30005) is exposed on 127.0.0.1. Node logs live inside the node containers
+# and are copied by scripts/run_experiment.py like on the real cluster.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+  extraPortMappings: [{containerPort: 30005, hostPort: 30005, listenAddress: "127.0.0.1"}]
+- role: worker
+- role: worker

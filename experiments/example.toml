@@ -1,0 +1,21 @@
+# Example experiment: 4 plants, fixed replica schedule 1 -> 2 -> 3 -> 2 -> 1,
+# 20 s per step. Copy and edit for each dataset configuration (M, K, schedule).
+# Every key and its default: load_config() in scripts/run_experiment.py.
+
+name = "example"
+
+[plants]
+car = 2             # number of plants of each type (M = sum)
+dc_motor = 1
+tank = 1
+exp_type = 2        # 1 = constant setpoint, 2 = piecewise setpoint
+request_period_ms = 10   # 0 = free-running
+controller_url = "http://127.0.0.1:30005/control"
+
+[schedule]
+replicas = [1, 2, 3, 2, 1]   # replicas at each step; K = max
+step_s = 20                  # duration of each step
+warmup_s = 0                 # extra time at replicas[0] before step 1 (part of the data)
+
+[kubernetes]
+# context = "kind-k8s-ctrl"  # kubectl context (default: current)

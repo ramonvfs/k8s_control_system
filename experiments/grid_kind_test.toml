@@ -1,0 +1,17 @@
+# Small grid to check the pipeline on kind (scripts/kind/up.sh).
+name = "kindgrid"
+
+[grid]
+plants = ["dc_motor"]
+M = [1, 4, 8]
+K = [1, 2]
+settle_s = 5
+cooldown_s = 2
+
+[plants]
+exp_type = 2
+request_period_ms = 0
+controller_url = "http://127.0.0.1:30005/control"
+
+[kubernetes]
+context = "kind-k8s-ctrl"

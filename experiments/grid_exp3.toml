@@ -1,0 +1,24 @@
+# Full grid of the original exp3.sh: one plant type per cell, K fixed during
+# the cell, plants free-running (next request only after the reply).
+# 3 plants x 10 M x 12 K = 360 cells, about 16 h of plants + setup.
+name = "exp3"
+
+[grid]
+plants = ["car", "dc_motor", "tank"]
+M = [1, 2, 4, 8, 12, 16, 20, 24, 28, 32]
+K = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16]
+settle_s = 10        # wait after the replicas are ready, before the plants start
+cooldown_s = 5       # pause between cells
+
+[grid.duration_s]    # plant run time per cell (covers the exp_type 2 setpoint profile)
+car = 200
+dc_motor = 40
+tank = 200
+
+[plants]
+exp_type = 2
+request_period_ms = 0
+controller_url = "http://192.168.0.51:30005/control"
+
+[kubernetes]
+# context = ""       # kubectl context of the real cluster
