@@ -44,7 +44,7 @@ One row per request (or every `LOG_EVERY`).
 
 ## Collector logs (CPU and network)
 
-`Pod_CPU_<start, UTC>[_Exp_<EXP_NAME>]_node_<node>.csv` and `Pod_Net_…`, one pair per node. One row per pod per sample (`SAMPLE_MS`, default 100 ms) in each file; both rows of a pod come from the same reading, so the files join exactly on (`Timestamp_us`, `Pod`). Values are deltas of kernel counters over the interval, except `Tcp_CurrEstab`; rates are left to the analysis. Network counters cover the pod's whole network namespace, probes included. A pod's first reading, and the reading after a counter reset, only set a baseline.
+`Pod_CPU_<start, UTC>[_Exp_<EXP_NAME>]_node_<node>.csv` and `Pod_Net_…`, one pair per node. One row per pod per sample in each file: CPU every `CPU_SAMPLE_MS` and network every `NET_SAMPLE_MS` (both default to `SAMPLE_MS`, 100 ms; `collector.yaml` uses 10 ms and 100 ms). Network samples are taken in the same reading as a CPU row, so each network row joins exactly one CPU row on (`Timestamp_us`, `Pod`). Values are deltas of kernel counters over the interval, except `Tcp_CurrEstab`; rates are left to the analysis. Network counters cover the pod's whole network namespace, probes included. A pod's first reading, and the reading after a counter reset, only set a baseline.
 
 Columns in both files:
 

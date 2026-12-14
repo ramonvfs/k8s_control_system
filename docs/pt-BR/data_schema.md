@@ -44,7 +44,7 @@ Uma linha por requisição (ou a cada `LOG_EVERY`).
 
 ## Logs do coletor (CPU e rede)
 
-`Pod_CPU_<início, UTC>[_Exp_<EXP_NAME>]_node_<nó>.csv` e `Pod_Net_…`, um par por nó. Uma linha por pod por amostra (`SAMPLE_MS`, padrão 100 ms) em cada arquivo; as duas linhas de um pod vêm da mesma leitura, então os arquivos se cruzam exatamente por (`Timestamp_us`, `Pod`). Os valores são deltas dos contadores do kernel no intervalo, exceto `Tcp_CurrEstab`; as taxas ficam para a análise. Os contadores de rede cobrem todo o namespace de rede do pod, incluindo as probes. A primeira leitura de um pod, e a leitura após um reset dos contadores, só definem a base.
+`Pod_CPU_<início, UTC>[_Exp_<EXP_NAME>]_node_<nó>.csv` e `Pod_Net_…`, um par por nó. Uma linha por pod por amostra em cada arquivo: CPU a cada `CPU_SAMPLE_MS` e rede a cada `NET_SAMPLE_MS` (ambos com padrão `SAMPLE_MS`, 100 ms; o `collector.yaml` usa 10 ms e 100 ms). As amostras de rede são feitas na mesma leitura de uma linha de CPU, então cada linha de rede se cruza exatamente com uma linha de CPU por (`Timestamp_us`, `Pod`). Os valores são deltas dos contadores do kernel no intervalo, exceto `Tcp_CurrEstab`; as taxas ficam para a análise. Os contadores de rede cobrem todo o namespace de rede do pod, incluindo as probes. A primeira leitura de um pod, e a leitura após um reset dos contadores, só definem a base.
 
 Colunas nos dois arquivos:
 
