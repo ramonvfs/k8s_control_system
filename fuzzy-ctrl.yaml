@@ -19,7 +19,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
       - name: fuzzy-ctrl-cpp
-        image: ramonvfs/fuzzy-ctrl-cpp:v3
+        image: ramonvfs/fuzzy-ctrl-cpp:v4
         imagePullPolicy: Always
         ports:
         - containerPort: 5000

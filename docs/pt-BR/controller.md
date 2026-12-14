@@ -8,23 +8,25 @@
 
 Mamdani, entradas `error` e `delta_error` limitadas a [−1, 1], saída em [−1, 1]. E = mínimo, implicação = mínimo, agregação = máximo, defuzzificação por centroide (100 amostras), saída 0 quando nenhuma regra dispara.
 
+As funções de pertinência e as regras seguem Silva, Torquato e Fernandes, "Comparison of binary and fuzzy logic in feedback control of dynamic systems", *Int. J. Dynamics and Control* 7 (2019) 1056–1064, Figs. 5–7 e Tabela 1.
+
 Funções de pertinência (iguais para todas as variáveis):
 
 | LN | MN | SN | ZZ | SP | MP | LP |
 |----|----|----|----|----|----|----|
-| trap(−1; −1; −0,7; −0,4) | tri(−0,7; −0,4; −0,1) | tri(−0,4; −0,1; 0) | tri(−0,1; 0; 0,1) | tri(0; 0,1; 0,4) | tri(0,1; 0,4; 0,7) | trap(0,4; 0,7; 1; 1) |
+| trap(−1; −1; −0,75; −0,5) | tri(−0,75; −0,5; −0,25) | tri(−0,5; −0,25; 0) | tri(−0,25; 0; 0,25) | tri(0; 0,25; 0,5) | tri(0,25; 0,5; 0,75) | trap(0,5; 0,75; 1; 1) |
 
 Regras (linha: error, coluna: delta_error):
 
 | | LN | MN | SN | ZZ | SP | MP | LP |
 |-|----|----|----|----|----|----|----|
-| **LN** | LN | LN | LN | LN | MN | SN | ZZ |
-| **MN** | LN | LN | LN | MN | SN | ZZ | SP |
-| **SN** | LN | LN | MN | SN | ZZ | SP | MP |
-| **ZZ** | LN | MN | SN | ZZ | SP | MP | LP |
-| **SP** | MN | SN | ZZ | SP | MP | LP | LP |
-| **MP** | SN | ZZ | SP | MP | LP | LP | LP |
-| **LP** | ZZ | SP | MP | LP | LP | LP | LP |
+| **LN** | LN | LN | MN | MN | SN | SN | ZZ |
+| **MN** | LN | MN | MN | SN | SN | ZZ | SP |
+| **SN** | MN | MN | SN | SN | ZZ | SP | SP |
+| **ZZ** | MN | SN | SN | ZZ | SP | SP | MP |
+| **SP** | SN | SN | ZZ | SP | SP | MP | MP |
+| **MP** | SN | ZZ | SP | SP | MP | MP | LP |
+| **LP** | ZZ | SP | SP | MP | MP | LP | LP |
 
 ## API
 

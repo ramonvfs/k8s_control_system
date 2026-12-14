@@ -39,7 +39,7 @@ REQUEST_PERIOD_MS=10 DURATION_S=40 ./plants/bin/dc_motor 2 res_dc_motor_client1.
 ### Kubernetes
 
 ```bash
-make docker_cpp && docker push ramonvfs/fuzzy-ctrl-cpp:v3
+make docker_cpp && docker push ramonvfs/fuzzy-ctrl-cpp:v4
 kubectl apply -f fuzzy-ctrl.yaml -f collector.yaml
 kubectl scale deployment fuzzy-ctrl-cpp --replicas=<K>
 ```

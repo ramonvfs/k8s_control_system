@@ -39,33 +39,33 @@ START_MONO = time.perf_counter()
 # --- FUZZY INFERENCE MACHINE (FIM) ---
 
 # 1. Universe of discourse: Normalized range [-1, 1]
-universe = np.linspace(-1, 1, 101)
+universe = np.linspace(-1, 1, 201)  # step 0.01: the membership vertices (0.25, 0.75) lie on the grid
 error = ctrl.Antecedent(universe, 'error')
 delta = ctrl.Antecedent(universe, 'delta')
 output = ctrl.Consequent(universe, 'output')
 
-# 2. Membership Functions (7 classes: LN, MN, SN, ZZ, SP, MP, LP)
+# 2. Membership Functions (7 classes: LN, MN, SN, ZZ, SP, MP, LP), Silva et al. (2019) Figs. 5-7
 # Trapezoidal at extremes, Triangular in the middle
 names = ['LN', 'MN', 'SN', 'ZZ', 'SP', 'MP', 'LP']
 
 for var in [error, delta, output]:
-    var['LN'] = fuzzy.trapmf(var.universe, [-1, -1, -0.7, -0.4])
-    var['MN'] = fuzzy.trimf(var.universe, [-0.7, -0.4, -0.1])
-    var['SN'] = fuzzy.trimf(var.universe, [-0.4, -0.1, 0])
-    var['ZZ'] = fuzzy.trimf(var.universe, [-0.1, 0, 0.1])
-    var['SP'] = fuzzy.trimf(var.universe, [0, 0.1, 0.4])
-    var['MP'] = fuzzy.trimf(var.universe, [0.1, 0.4, 0.7])
-    var['LP'] = fuzzy.trapmf(var.universe, [0.4, 0.7, 1, 1])
+    var['LN'] = fuzzy.trapmf(var.universe, [-1, -1, -0.75, -0.5])
+    var['MN'] = fuzzy.trimf(var.universe, [-0.75, -0.5, -0.25])
+    var['SN'] = fuzzy.trimf(var.universe, [-0.5, -0.25, 0])
+    var['ZZ'] = fuzzy.trimf(var.universe, [-0.25, 0, 0.25])
+    var['SP'] = fuzzy.trimf(var.universe, [0, 0.25, 0.5])
+    var['MP'] = fuzzy.trimf(var.universe, [0.25, 0.5, 0.75])
+    var['LP'] = fuzzy.trapmf(var.universe, [0.5, 0.75, 1, 1])
 
-# 3. Rule Base
+# 3. Rule Base: Silva, Torquato and Fernandes (2019), Table 1 (symmetric)
 rule_matrix = [
-    ['LN', 'LN', 'LN', 'LN', 'MN', 'SN', 'ZZ'], # Error LN
-    ['LN', 'LN', 'LN', 'MN', 'SN', 'ZZ', 'SP'], # Error MN
-    ['LN', 'LN', 'MN', 'SN', 'ZZ', 'SP', 'MP'], # Error SN
-    ['LN', 'MN', 'SN', 'ZZ', 'SP', 'MP', 'LP'], # Error ZZ
-    ['MN', 'SN', 'ZZ', 'SP', 'MP', 'LP', 'LP'], # Error SP
-    ['SN', 'ZZ', 'SP', 'MP', 'LP', 'LP', 'LP'], # Error MP
-    ['ZZ', 'SP', 'MP', 'LP', 'LP', 'LP', 'LP']  # Error LP
+    ['LN', 'LN', 'MN', 'MN', 'SN', 'SN', 'ZZ'], # Error LN
+    ['LN', 'MN', 'MN', 'SN', 'SN', 'ZZ', 'SP'], # Error MN
+    ['MN', 'MN', 'SN', 'SN', 'ZZ', 'SP', 'SP'], # Error SN
+    ['MN', 'SN', 'SN', 'ZZ', 'SP', 'SP', 'MP'], # Error ZZ
+    ['SN', 'SN', 'ZZ', 'SP', 'SP', 'MP', 'MP'], # Error SP
+    ['SN', 'ZZ', 'SP', 'SP', 'MP', 'MP', 'LP'], # Error MP
+    ['ZZ', 'SP', 'SP', 'MP', 'MP', 'LP', 'LP']  # Error LP
 ]
 
 rules = []

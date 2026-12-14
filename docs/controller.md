@@ -8,23 +8,25 @@
 
 Mamdani, inputs `error` and `delta_error` clamped to [−1, 1], output in [−1, 1]. AND = min, implication = min, aggregation = max, centroid defuzzification (100 samples), output 0 when no rule fires.
 
+Membership functions and rules follow Silva, Torquato and Fernandes, "Comparison of binary and fuzzy logic in feedback control of dynamic systems", *Int. J. Dynamics and Control* 7 (2019) 1056–1064, Figs. 5–7 and Table 1.
+
 Membership functions (same for all variables):
 
 | LN | MN | SN | ZZ | SP | MP | LP |
 |----|----|----|----|----|----|----|
-| trap(−1, −1, −0.7, −0.4) | tri(−0.7, −0.4, −0.1) | tri(−0.4, −0.1, 0) | tri(−0.1, 0, 0.1) | tri(0, 0.1, 0.4) | tri(0.1, 0.4, 0.7) | trap(0.4, 0.7, 1, 1) |
+| trap(−1, −1, −0.75, −0.5) | tri(−0.75, −0.5, −0.25) | tri(−0.5, −0.25, 0) | tri(−0.25, 0, 0.25) | tri(0, 0.25, 0.5) | tri(0.25, 0.5, 0.75) | trap(0.5, 0.75, 1, 1) |
 
 Rules (row: error, column: delta_error):
 
 | | LN | MN | SN | ZZ | SP | MP | LP |
 |-|----|----|----|----|----|----|----|
-| **LN** | LN | LN | LN | LN | MN | SN | ZZ |
-| **MN** | LN | LN | LN | MN | SN | ZZ | SP |
-| **SN** | LN | LN | MN | SN | ZZ | SP | MP |
-| **ZZ** | LN | MN | SN | ZZ | SP | MP | LP |
-| **SP** | MN | SN | ZZ | SP | MP | LP | LP |
-| **MP** | SN | ZZ | SP | MP | LP | LP | LP |
-| **LP** | ZZ | SP | MP | LP | LP | LP | LP |
+| **LN** | LN | LN | MN | MN | SN | SN | ZZ |
+| **MN** | LN | MN | MN | SN | SN | ZZ | SP |
+| **SN** | MN | MN | SN | SN | ZZ | SP | SP |
+| **ZZ** | MN | SN | SN | ZZ | SP | SP | MP |
+| **SP** | SN | SN | ZZ | SP | SP | MP | MP |
+| **MP** | SN | ZZ | SP | SP | MP | MP | LP |
+| **LP** | ZZ | SP | SP | MP | MP | LP | LP |
 
 ## API
 

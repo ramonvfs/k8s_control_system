@@ -13,7 +13,9 @@
  *  - Output  : output              (normalized universe [-1, 1])
  *  - 7 linguistic terms per variable: LN, MN, SN, ZZ, SP, MP, LP
  *    (trapezoids at the extremes, triangles in between)
- *  - 49 rules (full 7x7 PI-like table)
+ *  - 49 rules and membership functions of Silva, Torquato and Fernandes,
+ *    "Comparison of binary and fuzzy logic in feedback control of dynamic
+ *    systems", Int. J. Dyn. Control 7 (2019): Table 1 and Figs. 5-7
  *  - AND = Minimum, implication = Minimum, aggregation = Maximum,
  *    activation = General (fuzzylite default), defuzzifier = Centroid with
  *    100 samples, default output 0 when no rule fires.
@@ -55,13 +57,13 @@ public:
         // Rows: error term; columns: delta_error term.
         static const std::vector<std::string> labels = {"LN", "MN", "SN", "ZZ", "SP", "MP", "LP"};
         static const char* matrix[7][7] = {
-            {"LN", "LN", "LN", "LN", "MN", "SN", "ZZ"}, // LN
-            {"LN", "LN", "LN", "MN", "SN", "ZZ", "SP"}, // MN
-            {"LN", "LN", "MN", "SN", "ZZ", "SP", "MP"}, // SN
-            {"LN", "MN", "SN", "ZZ", "SP", "MP", "LP"}, // ZZ
-            {"MN", "SN", "ZZ", "SP", "MP", "LP", "LP"}, // SP
-            {"SN", "ZZ", "SP", "MP", "LP", "LP", "LP"}, // MP
-            {"ZZ", "SP", "MP", "LP", "LP", "LP", "LP"}  // LP
+            {"LN", "LN", "MN", "MN", "SN", "SN", "ZZ"}, // LN
+            {"LN", "MN", "MN", "SN", "SN", "ZZ", "SP"}, // MN
+            {"MN", "MN", "SN", "SN", "ZZ", "SP", "SP"}, // SN
+            {"MN", "SN", "SN", "ZZ", "SP", "SP", "MP"}, // ZZ
+            {"SN", "SN", "ZZ", "SP", "SP", "MP", "MP"}, // SP
+            {"SN", "ZZ", "SP", "SP", "MP", "MP", "LP"}, // MP
+            {"ZZ", "SP", "SP", "MP", "MP", "LP", "LP"}  // LP
         };
 
         for (int i = 0; i < 7; ++i) {
@@ -86,13 +88,13 @@ public:
 private:
     static void addTerms(fl::Variable* var) {
         using namespace fl;
-        var->addTerm(new Trapezoid("LN", -1.000, -1.000, -0.700, -0.400));
-        var->addTerm(new Triangle("MN", -0.700, -0.400, -0.100));
-        var->addTerm(new Triangle("SN", -0.400, -0.100, 0.000));
-        var->addTerm(new Triangle("ZZ", -0.100, 0.000, 0.100));
-        var->addTerm(new Triangle("SP", 0.000, 0.100, 0.400));
-        var->addTerm(new Triangle("MP", 0.100, 0.400, 0.700));
-        var->addTerm(new Trapezoid("LP", 0.400, 0.700, 1.000, 1.000));
+        var->addTerm(new Trapezoid("LN", -1.000, -1.000, -0.750, -0.500));
+        var->addTerm(new Triangle("MN", -0.750, -0.500, -0.250));
+        var->addTerm(new Triangle("SN", -0.500, -0.250, 0.000));
+        var->addTerm(new Triangle("ZZ", -0.250, 0.000, 0.250));
+        var->addTerm(new Triangle("SP", 0.000, 0.250, 0.500));
+        var->addTerm(new Triangle("MP", 0.250, 0.500, 0.750));
+        var->addTerm(new Trapezoid("LP", 0.500, 0.750, 1.000, 1.000));
     }
 
     fl::Engine engine_;  // owns variables and rule blocks

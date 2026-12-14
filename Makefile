@@ -12,8 +12,8 @@ CSV ?=
 
 # Container images
 REGISTRY ?= ramonvfs
-CPP_TAG  ?= v3
-PY_TAG   ?= v1
+CPP_TAG  ?= v4
+PY_TAG   ?= v2
 
 .PHONY: all plants ctrl_cpp setup_py clean help run_ctrl run_ctrl_py run_car run_dc_motor run_tank docker_cpp docker_py
 
