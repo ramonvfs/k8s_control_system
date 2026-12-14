@@ -15,8 +15,11 @@ Two kinds of configuration:
 Each cell: scale the controller to 0, tag the controller and fastcollector
 logs with EXP_NAME=<cell tag>, scale to the first replica count, wait until
 ready (+ settle_s), start the plants, apply the schedule, wait for the plants.
-At the end: scale to 0 (controller pods flush their CSVs), copy this run's node
-logs through a temporary DaemonSet, write run.json and summary.json per cell.
+Node logs are copied through a temporary DaemonSet: in grid mode after each
+cell (scale to 0 so the controller pods flush their CSVs, then copy), since the
+nodes keep them under /tmp; otherwise at the end. A failed cell is retried
+(grid.retries, default 1) after its leftovers are removed. At the end:
+run.json, and summary.json per cell.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import csv
 import datetime as dt
 import json
 import os
+import re
 import signal
 import shutil
 import subprocess
@@ -128,7 +132,8 @@ def load_config(path: Path) -> dict:
     for k, v in {"context": None, "namespace": "default", "deployment": "fuzzy-ctrl-cpp",
                  "collector_daemonset": "fastcollector", "controller_label": "app=fuzzy-ctrl",
                  "node_data_dir": "/tmp/dataset", "fetch_image": "busybox:1.36",
-                 "ready_timeout_s": 300, "flush_wait_s": 5}.items():
+                 "ready_timeout_s": 300, "flush_wait_s": 5,
+                 "fetch_each_cell": "grid" in cfg}.items():
         k8s.setdefault(k, v)
 
     pl = cfg.setdefault("plants", {})
@@ -156,6 +161,7 @@ def load_config(path: Path) -> dict:
         g["duration_s"] = dur
         g.setdefault("settle_s", 10)
         g.setdefault("cooldown_s", 5)
+        g.setdefault("retries", 1)
     elif "schedule" in cfg:
         sc = cfg["schedule"]
         if not sc.get("replicas") or not sc.get("step_s"):
@@ -267,7 +273,10 @@ def prepare_cell(kc: Kubectl, cfg: dict, cell: dict) -> None:
     k8s = cfg["kubernetes"]
     scale(kc, cfg, 0)
     wait_ready(kc, cfg, 0)
-    kc("set", "env", f"daemonset/{k8s['collector_daemonset']}", f"EXP_NAME={cell['tag']}", mutating=True)
+    # EXP_PREPARED changes every time, so the collector restarts and opens new
+    # files even when EXP_NAME is unchanged (retried or resumed cell).
+    kc("set", "env", f"daemonset/{k8s['collector_daemonset']}", f"EXP_NAME={cell['tag']}",
+       f"EXP_PREPARED={int(time.time())}", mutating=True)
     kc("set", "env", f"deployment/{k8s['deployment']}", f"EXP_NAME={cell['tag']}", mutating=True)
     first = cell["replicas"][0]
     scale(kc, cfg, first)
@@ -382,6 +391,14 @@ class Generators:
         self.run(host, f"for i in $(seq {grace_s * 2}); do pgrep -f {pat} >/dev/null || exit 0; sleep 0.5; done; "
                        f"pkill -KILL -f {pat}; sleep 1", check=False, timeout=grace_s + 30)
 
+    def cleanup(self, tag: str) -> None:
+        """Stops leftover plants of a cell and removes their remote files
+        (before a retry or a resumed cell)."""
+        for h in self.remote:
+            self.stop(h, tag)
+            self.reap(h, tag)
+            self.run(h, f"rm -rf {shlex.quote(self.work_dir + '/' + tag)}", check=False)
+
     def collect(self, tag: str, plant_dir: Path) -> None:
         """Copies the remote CSVs and logs of a cell and removes them remotely."""
         for h in self.remote:
@@ -464,6 +481,8 @@ def run_cell(kc: Kubectl, cfg: dict, gens: Generators, cell: dict, cell_dir: Pat
                                  "settle_s", "duration_s", "counts")}
     log(f"cell {cell['tag']}: M={cell['M']} replicas={cell['replicas']} for {cell['duration_s']:g} s")
     poller = None
+    # Node log files of this attempt are named with a start time after this.
+    info["prepare_utc"] = utc_str(utc_now())
     try:
         prepare_cell(kc, cfg, cell)
         if cell["settle_s"]:
@@ -501,50 +520,85 @@ def run_cell(kc: Kubectl, cfg: dict, gens: Generators, cell: dict, cell_dir: Pat
 # ---------------------------------------------------------------------------
 
 
-def fetch_node_logs(kc: Kubectl, cfg: dict, tag: str, cells: list[dict], out_dir: Path) -> dict:
-    """Copies every file named *_Exp_<tag>* from each node into
-    <cell dir>/nodes/<node>/<subdir>/ of the cell whose tag is in the name."""
-    k8s = cfg["kubernetes"]
-    kc("apply", "-f", "-", mutating=True, input=FETCH_MANIFEST.format(
-        name=FETCH_DS, ns=k8s["namespace"], image=k8s["fetch_image"], host_dir=k8s["node_data_dir"]))
-    copied: dict[str, int] = {}
-    try:
-        # Wait until every scheduled fetch pod runs (max 120 s); copy from the
-        # running ones and report the others instead of failing.
+FILE_TIME = re.compile(r"_(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)_Exp_")
+
+
+class NodeFetcher:
+    """Copies node log files (*_Exp_<cell tag>_*) into <cell dir>/nodes/<node>/
+    through a DaemonSet that mounts node_data_dir read-only. Files started
+    before the cell's last attempt (left by a failed attempt) are skipped."""
+
+    def __init__(self, kc: Kubectl, cfg: dict):
+        self.kc, self.cfg = kc, cfg
+        self.started = False
+        self.warned: set[str] = set()   # nodes already reported as not copied
+
+    def start(self) -> None:
+        k8s = self.cfg["kubernetes"]
+        self.kc("apply", "-f", "-", mutating=True, input=FETCH_MANIFEST.format(
+            name=FETCH_DS, ns=k8s["namespace"], image=k8s["fetch_image"], host_dir=k8s["node_data_dir"]))
+        self.started = True
+
+    def stop(self) -> None:
+        if self.started:
+            self.kc("delete", "daemonset", FETCH_DS, "--wait=false", check=False, mutating=True)
+            self.started = False
+
+    def _pods(self) -> list[list[str]]:
+        """Fetch pods once all those on Ready nodes run (max 120 s)."""
         deadline = time.time() + 120
-        ready_nodes = set(kc("get", "nodes", "-o", "jsonpath={range .items[*]}{.metadata.name} "
-                             "{.status.conditions[?(@.type==\"Ready\")].status}{\"\\n\"}{end}").split("\n"))
-        ready_nodes = {l.split()[0] for l in ready_nodes if l.endswith(" True")}
         while True:
-            time.sleep(2)
-            out = kc("get", "pods", "-l", f"app={FETCH_DS}", "-o",
-                     "jsonpath={range .items[*]}{.metadata.name} {.spec.nodeName} {.status.phase}{\"\\n\"}{end}")
+            lines = self.kc("get", "nodes", "-o", "jsonpath={range .items[*]}{.metadata.name} "
+                            "{.status.conditions[?(@.type==\"Ready\")].status}{\"\\n\"}{end}").split("\n")
+            ready = {l.split()[0] for l in lines if l.endswith(" True")}
+            out = self.kc("get", "pods", "-l", f"app={FETCH_DS}", "-o",
+                          "jsonpath={range .items[*]}{.metadata.name} {.spec.nodeName} {.status.phase}{\"\\n\"}{end}")
             pods = [l.split() for l in out.splitlines() if len(l.split()) == 3]
-            if pods and all(ph == "Running" for _, nd, ph in pods if nd in ready_nodes) \
-                    or time.time() > deadline:
-                break
-        for pod, node, phase in pods:
+            if pods and all(ph == "Running" for _, nd, ph in pods if nd in ready) or time.time() > deadline:
+                return pods
+            time.sleep(2)
+
+    def fetch(self, tag: str, cells: list[dict], infos: dict, out_dir: Path) -> dict:
+        """Copies the files of `cells`; infos maps a cell tag to its run info
+        (for prepare_utc). Returns the number of files per node."""
+        if not self.started:
+            self.start()
+        copied: dict[str, int] = {}
+        for pod, node, phase in self._pods():
             if phase != "Running":
-                log(f"warning: fetch pod on {node} is {phase}; its logs were not copied")
+                if node not in self.warned:
+                    log(f"warning: fetch pod on {node} is {phase}; its logs are not copied "
+                        "(reported once per node)")
+                    self.warned.add(node)
                 continue
             files = [f.removeprefix("/data/") for f in
-                     kc("exec", pod, "--", "find", "/data", "-type", "f", "-name", f"*_Exp_{tag}*").split()]
+                     self.kc("exec", pod, "--", "find", "/data", "-type", "f", "-name", f"*_Exp_{tag}*").split()]
             for cell in cells:
-                mine = [f for f in files if f"_Exp_{cell['tag']}_" in f]
+                since = infos.get(cell["tag"], {}).get("prepare_utc")
+                # The name holds the start time in whole seconds; 2 s covers
+                # truncation and clock offsets between the nodes.
+                since = (dt.datetime.strptime(since[:19], "%Y-%m-%d %H:%M:%S")
+                         - dt.timedelta(seconds=2)).strftime("%Y-%m-%d_%H-%M-%S") if since else ""
+                mine = [f for f in files if f"_Exp_{cell['tag']}_" in f
+                        and (m := FILE_TIME.search(f)) and m.group(1) >= since]
                 if not mine:
                     continue
                 dest = out_dir / cell["dir"] / "nodes" / node
                 dest.mkdir(parents=True, exist_ok=True)
-                tar = subprocess.Popen(kc.base + ["exec", pod, "--", "tar", "cf", "-", "-C", "/data"] + mine,
+                tar = subprocess.Popen(self.kc.base + ["exec", pod, "--", "tar", "cf", "-", "-C", "/data"] + mine,
                                        stdout=subprocess.PIPE)
                 subprocess.run(["tar", "xf", "-", "-C", str(dest)], stdin=tar.stdout, check=True)
                 if tar.wait() != 0:
                     raise RuntimeError(f"tar failed on {pod}")
                 copied[node] = copied.get(node, 0) + len(mine)
-            log(f"fetched {copied.get(node, 0)} file(s) from {node}")
-    finally:
-        kc("delete", "daemonset", FETCH_DS, "--wait=false", check=False, mutating=True)
-    return copied
+        return copied
+
+
+def flush_controller(kc: Kubectl, cfg: dict) -> None:
+    """Scale to 0 so the controller pods write and close their CSVs."""
+    scale(kc, cfg, 0)
+    wait_ready(kc, cfg, 0)
+    time.sleep(cfg["kubernetes"]["flush_wait_s"])
 
 
 # ---------------------------------------------------------------------------
@@ -676,8 +730,15 @@ def main() -> int:
         if args.fetch_only:
             k8s = run["config"]["kubernetes"]
             kc = Kubectl(k8s["context"], k8s["namespace"], False)
-            done = [c for c in cells if any(i["tag"] == c["tag"] for i in run["cells"])]
-            run["node_files"] = fetch_node_logs(kc, run["config"], run["tag"], done, out_dir)
+            infos = {i["tag"]: i for i in run["cells"]}
+            done = [c for c in cells if c["tag"] in infos]
+            fetcher = NodeFetcher(kc, run["config"])
+            try:
+                run["node_files"] = fetcher.fetch(run["tag"], done, infos, out_dir)
+            finally:
+                fetcher.stop()
+            for i in run["cells"]:
+                i.pop("fetch_error", None)
             run.pop("fetch_error", None)
             with open(out_dir / "run.json", "w") as f:
                 json.dump(run, f, indent=2, default=str)
@@ -752,11 +813,32 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: abort.set())
 
     cooldown = cfg.get("grid", {}).get("cooldown_s", 0)
+    retries = int(cfg.get("grid", {}).get("retries", 0))
+    per_cell = bool(k8s.get("fetch_each_cell")) and not args.no_fetch
+    fetcher = NodeFetcher(kc, cfg)
     failed_in_row = 0
     for i, cell in enumerate(cells):
         if abort.is_set():
             break
-        info = run_cell(kc, cfg, gens, cell, out_dir / cell["dir"], abort)
+        for attempt in range(retries + 1):
+            if prev or attempt:
+                # Leftovers of a failed attempt (or of the interrupted run).
+                gens.cleanup(cell["tag"])
+                shutil.rmtree(out_dir / cell["dir"], ignore_errors=True)
+            info = run_cell(kc, cfg, gens, cell, out_dir / cell["dir"], abort)
+            info["attempts"] = attempt + 1
+            if not str(info["status"]).startswith("error") or abort.is_set() or attempt == retries:
+                break
+            log(f"retrying {cell['tag']} in 30 s")
+            abort.wait(30)
+        if per_cell and info["status"] == "finished":
+            try:
+                flush_controller(kc, cfg)
+                info["node_files"] = fetcher.fetch(tag, [cell], {cell["tag"]: info}, out_dir)
+                log(f"  node logs: {sum(info['node_files'].values())} file(s)")
+            except Exception as e:
+                info["fetch_error"] = str(e)
+                log(f"fetch failed: {e}")
         run["cells"].append(info)
         write_run()
         if str(info["status"]).startswith("error"):
@@ -773,16 +855,22 @@ def main() -> int:
         "finished" if all(c["status"] == "finished" for c in run["cells"]) else "error")
 
     if not args.no_fetch:
-        log("scaling the controller to 0 to flush its logs")
-        try:
-            scale(kc, cfg, 0)
-            wait_ready(kc, cfg, 0)
-            time.sleep(k8s["flush_wait_s"])
-            done = [c for c in all_cells if any(i["tag"] == c["tag"] for i in run["cells"])]
-            run["node_files"] = fetch_node_logs(kc, cfg, tag, done, out_dir)
-        except Exception as e:
-            run["fetch_error"] = str(e)
-            log(f"fetch failed: {e}")
+        # Cells not copied yet: all of them, or those whose copy failed or
+        # that did not finish (their partial logs are kept too).
+        infos = {i["tag"]: i for i in run["cells"]}
+        todo = [c for c in all_cells if c["tag"] in infos
+                and ("node_files" not in infos[c["tag"]] or "fetch_error" in infos[c["tag"]])]
+        if todo:
+            log(f"copying the node logs of {len(todo)} cell(s)")
+            try:
+                flush_controller(kc, cfg)
+                run["node_files"] = fetcher.fetch(tag, todo, infos, out_dir)
+                for c in todo:
+                    infos[c["tag"]].pop("fetch_error", None)
+            except Exception as e:
+                run["fetch_error"] = str(e)
+                log(f"fetch failed: {e}")
+    fetcher.stop()
     write_run()
 
     gens.close()

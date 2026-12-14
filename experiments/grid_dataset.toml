@@ -1,0 +1,32 @@
+# Dataset grid: exp3's M x K with a fixed 10 ms request period and the 2019
+# paper controller. 4 setpoint steps per run, each long enough for the
+# uncontended loop (M=1) to settle within 2%, as measured in the duration
+# test (durtest_20261214T184705Z).
+# 3 plants x 10 M x 12 K = 360 cells, about 63 h with cluster setup.
+name = "dataset"
+
+[grid]
+plants = ["car", "dc_motor", "tank"]
+M = [1, 2, 4, 8, 12, 16, 20, 24, 28, 32]
+K = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16]
+settle_s = 10
+cooldown_s = 5
+retries = 1          # a failed cell is run once more
+
+[grid.duration_s]    # 4 setpoint steps
+car = 800
+dc_motor = 360
+tank = 600
+
+[generators]
+hosts = ["lg2"]
+
+[plants]
+exp_type = 2
+request_period_ms = 10
+controller_url = "http://192.168.0.51:30005/control"
+
+[plants.setpoint_step_s]
+car = 200
+dc_motor = 90
+tank = 150

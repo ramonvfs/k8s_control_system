@@ -1,0 +1,29 @@
+# Smoke test of grid_dataset.toml: its extreme cells (M 1/32, K 1/16) with
+# short runs, to catch failures before the 63 h grid. About 25 min.
+name = "dsmoke"
+
+[grid]
+plants = ["car", "dc_motor", "tank"]
+M = [1, 32]
+K = [1, 16]
+settle_s = 10
+cooldown_s = 5
+retries = 1          # a failed cell is run once more
+
+[grid.duration_s]    # 4 setpoint steps
+car = 60
+dc_motor = 60
+tank = 60
+
+[generators]
+hosts = ["lg2"]
+
+[plants]
+exp_type = 2
+request_period_ms = 10
+controller_url = "http://192.168.0.51:30005/control"
+
+[plants.setpoint_step_s]
+car = 15
+dc_motor = 15
+tank = 15
