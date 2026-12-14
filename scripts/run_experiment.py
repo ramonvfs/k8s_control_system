@@ -136,6 +136,12 @@ def load_config(path: Path) -> dict:
                  "request_period_ms": 0, "keepalive": 0, "timeout_ms": 0, "log_every": 1,
                  "telemetry": 0}.items():
         pl.setdefault(k, v)
+    # Optional per plant type: duration of each setpoint step (SETPOINT_STEP_S);
+    # plants not listed keep their built-in profile.
+    steps = pl.setdefault("setpoint_step_s", {})
+    for p in steps:
+        if p not in PLANT_TYPES:
+            sys.exit(f"config: [plants.setpoint_step_s] unknown plant {p!r}")
 
     if "grid" in cfg:
         g = cfg["grid"]
@@ -408,7 +414,10 @@ def start_plants(cfg: dict, gens: Generators, cell: dict, plant_dir: Path) -> li
             client += 1
             host = gens.hosts[(client - 1) % len(gens.hosts)]
             stem = f"res_{ptype}_M{cell['M']}_K{cell['K']}_EXP{pl['exp_type']}_client{client}"
-            procs.append((stem, host, gens.start(host, ptype, pl["exp_type"], dict(env, CLIENT_ID=stem),
+            penv = dict(env, CLIENT_ID=stem)
+            if ptype in pl.get("setpoint_step_s", {}):
+                penv["SETPOINT_STEP_S"] = str(pl["setpoint_step_s"][ptype])
+            procs.append((stem, host, gens.start(host, ptype, pl["exp_type"], penv,
                                                  stem, cell["tag"], plant_dir)))
     return procs
 

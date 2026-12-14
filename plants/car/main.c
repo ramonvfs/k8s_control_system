@@ -31,6 +31,7 @@ static const plant_model_t car = {
     .dt = 0.01,
     .dynamics = car_dynamics,
     .setpoint = car_setpoint,
+    .step_s = 50.0,
     .ki = 1.0 / 180.0,
     .kp = 5.0,
     .u_min = -4000.0,

@@ -36,7 +36,7 @@ with `error = setpoint − y`. Since the FIS output is an increment, `ki` acts a
 
 ## Setpoint profiles
 
-`exp_type = 1`: constant (first value below). Otherwise piecewise, switching at T1, T2, T3:
+`exp_type = 1`: constant (first value below). Otherwise piecewise, switching at T1, T2, T3 (defaults below; `SETPOINT_STEP_S` sets another step duration, so the switches move to 1, 2 and 3 × `SETPOINT_STEP_S`):
 
 | Plant | Values | T1, T2, T3 |
 |-------|--------|------------|
@@ -56,6 +56,7 @@ plants/bin/<car|dc_motor|tank> [exp_type=1] [csv_file=<plant>_network_log.csv]
 | `CLIENT_ID` (CSV name without `.csv`) | Sent with each request; logged by the controller as `IIoT_name`. |
 | `REQUEST_PERIOD_MS` (`0`) | 0 = free-running; > 0 = fixed period. |
 | `DURATION_S` (`0`) | Elapsed time after which the plant stops; 0 = until SIGINT/SIGTERM. |
+| `SETPOINT_STEP_S` (plant default: car 50, dc_motor 10, tank 50) | Duration of each step of the piecewise setpoint profile (`exp_type` ≠ 1). |
 | `HTTP_KEEPALIVE` (`0`) | 1 = reuse the TCP connection. |
 | `HTTP_TIMEOUT_MS` (`0`) | Request timeout; 0 = none. |
 | `LOG_EVERY` (`1`) | Log one row every N iterations. |

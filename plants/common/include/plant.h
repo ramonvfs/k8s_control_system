@@ -35,6 +35,9 @@ typedef struct {
     void (*dynamics)(double t, double *x, double u, double *dxdt);
     /* reference profile r(t) for a given experiment type */
     double (*setpoint)(int exp_type, double t);
+    /* duration of each step of the piecewise profile (s); the runtime
+     * stretches the profile when SETPOINT_STEP_S sets another duration */
+    double step_s;
 
     double ki;                   /* gain applied to the error */
     double kp;                   /* gain applied to the error variation */

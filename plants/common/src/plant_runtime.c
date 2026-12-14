@@ -23,6 +23,7 @@ typedef struct {
     const char *controller_url;
     double request_period_ms;   /* 0 = free-running (next request right after the reply) */
     double duration_s;          /* 0 = run until SIGINT/SIGTERM */
+    double step_s;              /* duration of each setpoint step (piecewise profile) */
     int keepalive;
     long timeout_ms;
     int log_every;
@@ -120,6 +121,8 @@ static void load_config(int argc, char *argv[]) {
 
     g_cfg.request_period_ms = env_double("REQUEST_PERIOD_MS", 0.0);
     g_cfg.duration_s = env_double("DURATION_S", 0.0);
+    g_cfg.step_s = env_double("SETPOINT_STEP_S", g_model->step_s);
+    if (g_cfg.step_s <= 0) g_cfg.step_s = g_model->step_s;
     g_cfg.keepalive = (int)env_double("HTTP_KEEPALIVE", 0);
     g_cfg.timeout_ms = (long)env_double("HTTP_TIMEOUT_MS", 0);
     g_cfg.log_every = (int)env_double("LOG_EVERY", 1);
@@ -136,6 +139,8 @@ static void print_banner(void) {
     printf("Integration:         RK4, dt = %g s (real time)\n", m->dt);
     printf("Experiment type:     %d (%s setpoint)\n", g_cfg.exp_type,
            g_cfg.exp_type == 1 ? "constant" : "piecewise");
+    if (g_cfg.exp_type != 1)
+        printf("Setpoint step:       %g s (default %g s)\n", g_cfg.step_s, m->step_s);
     printf("---------------------------------------------------\n");
     printf("Controller URL:      %s\n", g_cfg.controller_url);
     printf("Client id:           %s\n", g_cfg.client_id);
@@ -176,7 +181,8 @@ static void *simulation_thread(void *arg) {
         rk4(m->dynamics, t, x, u, m->dt, m->state_dim);
         t += m->dt;
 
-        double sp = m->setpoint(g_cfg.exp_type, t);
+        /* Profile time: stretches the built-in step times to SETPOINT_STEP_S. */
+        double sp = m->setpoint(g_cfg.exp_type, t * m->step_s / g_cfg.step_s);
 
         if (g_tel) {
             /* Error normalized by the setpoint, so car, motor and tank are

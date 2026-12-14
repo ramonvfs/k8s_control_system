@@ -36,7 +36,7 @@ com `error = setpoint − y`. Como a saída do FIS é um incremento, `ki` faz o 
 
 ## Perfis de setpoint
 
-`exp_type = 1`: constante (primeiro valor abaixo). Caso contrário, por degraus, trocando em T1, T2, T3:
+`exp_type = 1`: constante (primeiro valor abaixo). Caso contrário, por degraus, trocando em T1, T2, T3 (padrões abaixo; `SETPOINT_STEP_S` define outra duração de degrau, e as trocas passam para 1, 2 e 3 × `SETPOINT_STEP_S`):
 
 | Planta | Valores | T1, T2, T3 |
 |--------|---------|------------|
@@ -56,6 +56,7 @@ plants/bin/<car|dc_motor|tank> [exp_type=1] [arquivo_csv=<planta>_network_log.cs
 | `CLIENT_ID` (nome do CSV sem `.csv`) | Enviado em cada requisição; registrado pelo controlador como `IIoT_name`. |
 | `REQUEST_PERIOD_MS` (`0`) | 0 = modo livre; > 0 = período fixo. |
 | `DURATION_S` (`0`) | Tempo decorrido após o qual a planta para; 0 = até SIGINT/SIGTERM. |
+| `SETPOINT_STEP_S` (padrão da planta: car 50, dc_motor 10, tank 50) | Duração de cada degrau do perfil de setpoint (`exp_type` ≠ 1). |
 | `HTTP_KEEPALIVE` (`0`) | 1 = reutiliza a conexão TCP. |
 | `HTTP_TIMEOUT_MS` (`0`) | Timeout da requisição; 0 = nenhum. |
 | `LOG_EVERY` (`1`) | Grava uma linha a cada N iterações. |

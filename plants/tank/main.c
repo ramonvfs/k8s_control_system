@@ -47,6 +47,7 @@ static const plant_model_t tank = {
     .dt = 0.01,
     .dynamics = tank_dynamics,
     .setpoint = tank_setpoint,
+    .step_s = 50.0,
     .ki = 1.0 / 30.0,
     .kp = 100.0,
     .u_min = 0.0,

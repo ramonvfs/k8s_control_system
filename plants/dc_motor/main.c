@@ -38,6 +38,7 @@ static const plant_model_t dc_motor = {
     .dt = 0.01,
     .dynamics = motor_dynamics,
     .setpoint = motor_setpoint,
+    .step_s = 10.0,
     .ki = 1.0 / 2000.0,
     .kp = 0.5,
     .u_min = -36.0,

@@ -1,0 +1,29 @@
+# Duration test: fixed 10 ms request period and long setpoint steps, to measure
+# how long each step needs to settle. One cell without contention (M=1) and one
+# overloaded cell (M=16, K=4) per plant; about 55 min with cluster setup.
+name = "durtest"
+
+[grid]
+plants = ["car", "dc_motor", "tank"]
+M = [1, 16]
+K = [4]
+settle_s = 10
+cooldown_s = 5
+
+[grid.duration_s]    # 4 setpoint steps per run
+car = 600
+dc_motor = 240
+tank = 400
+
+[generators]
+hosts = ["lg2"]
+
+[plants]
+exp_type = 2
+request_period_ms = 10
+controller_url = "http://192.168.0.51:30005/control"
+
+[plants.setpoint_step_s]
+car = 150
+dc_motor = 60
+tank = 100
