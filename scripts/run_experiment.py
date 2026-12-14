@@ -359,13 +359,27 @@ class Generators:
         return subprocess.Popen(self.ssh(host) + [cmd], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
+    def _pattern(self, tag: str) -> str:
+        # "[/]tmp/..." matches the plants' command lines but not the remote
+        # shell running pkill/pgrep, whose own command line holds "[/]".
+        d = f"{self.work_dir}/{tag}/"
+        return shlex.quote(f"[{d[0]}]{d[1:]}")
+
     def stop(self, host: str, tag: str) -> None:
         if host != "local":
-            self.run(host, f"pkill -TERM -f {shlex.quote(self.work_dir + '/' + tag + '/')} || true", check=False)
+            self.run(host, f"pkill -TERM -f {self._pattern(tag)} || true", check=False)
+
+    def reap(self, host: str, tag: str, grace_s: int = 20) -> None:
+        """Waits until no plant of the cell runs on host (SIGKILL after grace_s).
+        A plant stuck in a long TCP connect only sees SIGTERM when curl returns."""
+        pat = self._pattern(tag)
+        self.run(host, f"for i in $(seq {grace_s * 2}); do pgrep -f {pat} >/dev/null || exit 0; sleep 0.5; done; "
+                       f"pkill -KILL -f {pat}; sleep 1", check=False, timeout=grace_s + 30)
 
     def collect(self, tag: str, plant_dir: Path) -> None:
         """Copies the remote CSVs and logs of a cell and removes them remotely."""
         for h in self.remote:
+            self.reap(h, tag)
             d = f"{self.work_dir}/{tag}"
             tar = subprocess.Popen(self.ssh(h) + [f"mkdir -p {shlex.quote(d)} && tar cf - -C {shlex.quote(d)} ."], stdout=subprocess.PIPE)
             subprocess.run(["tar", "xf", "-", "-C", str(plant_dir)], stdin=tar.stdout, check=True)
@@ -539,6 +553,8 @@ def summarize_cell(cell_dir: Path, info: dict) -> dict:
         prev_t = t_first = None
         with open(p, newline="") as f:
             for r in csv.DictReader(f):
+                if None in r.values() or None in r:   # truncated last line of a killed plant
+                    continue
                 rows += 1
                 t = float(r["t"])
                 sp = abs(float(r["setpoint"])) or 1.0
@@ -637,6 +653,8 @@ def main() -> int:
     ap.add_argument("--no-fetch", action="store_true", help="do not copy node logs at the end")
     ap.add_argument("--fetch-only", action="store_true",
                     help="CONFIG is a results folder: copy its node logs again, then summarize")
+    ap.add_argument("--resume", action="store_true",
+                    help="CONFIG is a results folder: run its unfinished cells under the same tag")
     ap.add_argument("--summarize", action="store_true",
                     help="CONFIG is a results folder: only recompute summary.json and grid_summary.csv")
     args = ap.parse_args()
@@ -657,9 +675,21 @@ def main() -> int:
         write_summaries(out_dir, run, cells)
         return 0
 
-    cfg = load_config(args.config)
-    tag = args.tag or f"{cfg['name']}_{utc_now().strftime('%Y%m%dT%H%M%SZ')}"
-    cells = make_cells(cfg, tag)
+    prev = None
+    if args.resume:
+        with open(args.config / "run.json") as f:
+            prev = json.load(f)
+        cfg, tag = prev["config"], prev["tag"]
+        prev["cells"] = [c for c in prev["cells"] if c.get("status") == "finished"]
+        finished = {c["tag"] for c in prev["cells"]}
+        all_cells = make_cells(cfg, tag)
+        cells = [c for c in all_cells if c["tag"] not in finished]
+        if not cells:
+            sys.exit("nothing to resume: every cell finished")
+    else:
+        cfg = load_config(args.config)
+        tag = args.tag or f"{cfg['name']}_{utc_now().strftime('%Y%m%dT%H%M%SZ')}"
+        all_cells = cells = make_cells(cfg, tag)
     k8s = cfg["kubernetes"]
     kc = Kubectl(k8s["context"], k8s["namespace"], args.dry_run)
 
@@ -688,14 +718,21 @@ def main() -> int:
         gens.close()
         return 0
 
-    out_dir = args.out / tag
-    if out_dir.exists():
-        sys.exit(f"{out_dir} already exists")
-    out_dir.mkdir(parents=True)
-    shutil.copy(args.config, out_dir / "config.toml")
-    run = {"tag": tag, "config": cfg, "git": git_info(), "generators": gen_info,
-           "orchestrator": os.uname().nodename,
-           "cluster": cluster_info(kc, cfg), "start_utc": utc_str(utc_now()), "cells": []}
+    if prev:
+        out_dir = args.config
+        run = prev
+        run.setdefault("resumed", []).append({"utc": utc_str(utc_now()), "git": git_info(),
+                                              "cluster": cluster_info(kc, cfg), "cells": len(cells)})
+        log(f"resuming {tag}: {len(cells)} unfinished cell(s)")
+    else:
+        out_dir = args.out / tag
+        if out_dir.exists():
+            sys.exit(f"{out_dir} already exists")
+        out_dir.mkdir(parents=True)
+        shutil.copy(args.config, out_dir / "config.toml")
+        run = {"tag": tag, "config": cfg, "git": git_info(), "generators": gen_info,
+               "orchestrator": os.uname().nodename,
+               "cluster": cluster_info(kc, cfg), "start_utc": utc_str(utc_now()), "cells": []}
 
     def write_run():
         with open(out_dir / "run.json", "w") as f:
@@ -706,6 +743,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: abort.set())
 
     cooldown = cfg.get("grid", {}).get("cooldown_s", 0)
+    failed_in_row = 0
     for i, cell in enumerate(cells):
         if abort.is_set():
             break
@@ -713,7 +751,12 @@ def main() -> int:
         run["cells"].append(info)
         write_run()
         if str(info["status"]).startswith("error"):
-            break
+            failed_in_row += 1
+            if failed_in_row >= 3:
+                log("3 cells failed in a row: stopping")
+                break
+        else:
+            failed_in_row = 0
         if cooldown and i + 1 < len(cells):
             abort.wait(cooldown)
     run["end_utc"] = utc_str(utc_now())
@@ -726,7 +769,7 @@ def main() -> int:
             scale(kc, cfg, 0)
             wait_ready(kc, cfg, 0)
             time.sleep(k8s["flush_wait_s"])
-            done = [c for c in cells if any(i["tag"] == c["tag"] for i in run["cells"])]
+            done = [c for c in all_cells if any(i["tag"] == c["tag"] for i in run["cells"])]
             run["node_files"] = fetch_node_logs(kc, cfg, tag, done, out_dir)
         except Exception as e:
             run["fetch_error"] = str(e)
@@ -734,7 +777,7 @@ def main() -> int:
     write_run()
 
     gens.close()
-    write_summaries(out_dir, run, cells)
+    write_summaries(out_dir, run, all_cells)
     log(f"results in {out_dir}")
     return 0 if run["status"] == "finished" else 1
 

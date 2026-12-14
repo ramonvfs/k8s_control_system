@@ -15,6 +15,9 @@ car = 200
 dc_motor = 40
 tank = 200
 
+[generators]
+hosts = ["lg2"]      # round-robin; add more generators here
+
 [plants]
 exp_type = 2
 request_period_ms = 0
