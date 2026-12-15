@@ -558,12 +558,24 @@ class NodeFetcher:
                 return pods
             time.sleep(2)
 
+    def _copy(self, pod: str, files: list[str], dest: Path) -> None:
+        """Copies files from a fetch pod (gzip-compressed tar over kubectl exec)."""
+        tar = subprocess.Popen(self.kc.base + ["exec", pod, "--", "tar", "czf", "-", "-C", "/data"] + files,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        x = subprocess.run(["tar", "xzf", "-", "-C", str(dest)], stdin=tar.stdout, capture_output=True, text=True)
+        rc = tar.wait()
+        if x.returncode or rc:
+            raise RuntimeError(f"tar from {pod}: {x.stderr.strip() or rc}")
+
     def fetch(self, tag: str, cells: list[dict], infos: dict, out_dir: Path) -> dict:
         """Copies the files of `cells`; infos maps a cell tag to its run info
-        (for prepare_utc). Returns the number of files per node."""
+        (for prepare_utc). A cell whose copy fails gets fetch_error in its info
+        (the other cells are still copied); a successful copy clears it.
+        Returns the number of files per node."""
         if not self.started:
             self.start()
         copied: dict[str, int] = {}
+        failed: dict[str, str] = {}
         for pod, node, phase in self._pods():
             if phase != "Running":
                 if node not in self.warned:
@@ -585,12 +597,24 @@ class NodeFetcher:
                     continue
                 dest = out_dir / cell["dir"] / "nodes" / node
                 dest.mkdir(parents=True, exist_ok=True)
-                tar = subprocess.Popen(self.kc.base + ["exec", pod, "--", "tar", "cf", "-", "-C", "/data"] + mine,
-                                       stdout=subprocess.PIPE)
-                subprocess.run(["tar", "xf", "-", "-C", str(dest)], stdin=tar.stdout, check=True)
-                if tar.wait() != 0:
-                    raise RuntimeError(f"tar failed on {pod}")
-                copied[node] = copied.get(node, 0) + len(mine)
+                # kubectl exec sometimes cuts a long stream: retry.
+                for attempt in range(3):
+                    try:
+                        self._copy(pod, mine, dest)
+                        copied[node] = copied.get(node, 0) + len(mine)
+                        break
+                    except Exception as e:
+                        log(f"  copy of {cell['tag']} from {node} failed (attempt {attempt + 1}): {e}")
+                        if attempt == 2:
+                            failed[cell["tag"]] = f"{node}: {e}"
+                        else:
+                            time.sleep(5)
+        for cell in cells:
+            info = infos.setdefault(cell["tag"], {})
+            if cell["tag"] in failed:
+                info["fetch_error"] = failed[cell["tag"]]
+            else:
+                info.pop("fetch_error", None)
         return copied
 
 
@@ -715,7 +739,9 @@ def main() -> int:
     ap.add_argument("--check-env", action="store_true", help="run scripts/check_env.sh --role gen first")
     ap.add_argument("--no-fetch", action="store_true", help="do not copy node logs at the end")
     ap.add_argument("--fetch-only", action="store_true",
-                    help="CONFIG is a results folder: copy its node logs again, then summarize")
+                    help="CONFIG is a results folder: copy the node logs of the cells whose copy "
+                         "failed or is missing (all with --all), then summarize")
+    ap.add_argument("--all", action="store_true", help="with --fetch-only: copy every cell again")
     ap.add_argument("--resume", action="store_true",
                     help="CONFIG is a results folder: run its unfinished cells under the same tag")
     ap.add_argument("--summarize", action="store_true",
@@ -731,15 +757,20 @@ def main() -> int:
             k8s = run["config"]["kubernetes"]
             kc = Kubectl(k8s["context"], k8s["namespace"], False)
             infos = {i["tag"]: i for i in run["cells"]}
-            done = [c for c in cells if c["tag"] in infos]
+            # Only cells not copied yet or whose copy failed, unless --all.
+            done = [c for c in cells if c["tag"] in infos and (
+                args.all or "node_files" not in infos[c["tag"]] or "fetch_error" in infos[c["tag"]])]
+            log(f"copying the node logs of {len(done)} cell(s)")
             fetcher = NodeFetcher(kc, run["config"])
             try:
-                run["node_files"] = fetcher.fetch(run["tag"], done, infos, out_dir)
+                fetcher.fetch(run["tag"], done, infos, out_dir)
             finally:
                 fetcher.stop()
-            for i in run["cells"]:
-                i.pop("fetch_error", None)
+            for c in done:
+                infos[c["tag"]].setdefault("node_files", {})
             run.pop("fetch_error", None)
+            bad = [c["tag"] for c in done if "fetch_error" in infos[c["tag"]]]
+            log(f"copy failed for {len(bad)} cell(s): {bad}" if bad else "all copied")
             with open(out_dir / "run.json", "w") as f:
                 json.dump(run, f, indent=2, default=str)
         write_summaries(out_dir, run, cells)
@@ -835,7 +866,8 @@ def main() -> int:
             try:
                 flush_controller(kc, cfg)
                 info["node_files"] = fetcher.fetch(tag, [cell], {cell["tag"]: info}, out_dir)
-                log(f"  node logs: {sum(info['node_files'].values())} file(s)")
+                log(f"  node logs: {sum(info['node_files'].values())} file(s)"
+                    + (f"; copy failed: {info['fetch_error']}" if "fetch_error" in info else ""))
             except Exception as e:
                 info["fetch_error"] = str(e)
                 log(f"fetch failed: {e}")
@@ -865,8 +897,6 @@ def main() -> int:
             try:
                 flush_controller(kc, cfg)
                 run["node_files"] = fetcher.fetch(tag, todo, infos, out_dir)
-                for c in todo:
-                    infos[c["tag"]].pop("fetch_error", None)
             except Exception as e:
                 run["fetch_error"] = str(e)
                 log(f"fetch failed: {e}")
