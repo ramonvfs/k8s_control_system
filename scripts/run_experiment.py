@@ -583,8 +583,15 @@ class NodeFetcher:
                         "(reported once per node)")
                     self.warned.add(node)
                 continue
-            files = [f.removeprefix("/data/") for f in
-                     self.kc("exec", pod, "--", "find", "/data", "-type", "f", "-name", f"*_Exp_{tag}*").split()]
+            try:
+                files = [f.removeprefix("/data/") for f in
+                         self.kc("exec", pod, "--", "find", "/data", "-type", "f", "-name", f"*_Exp_{tag}*").split()]
+            except Exception as e:
+                # Node lost after the pod started: its cells stay to be copied.
+                log(f"warning: cannot list the logs on {node}: {str(e).splitlines()[-1]}")
+                for cell in cells:
+                    failed.setdefault(cell["tag"], f"{node}: not reachable")
+                continue
             for cell in cells:
                 since = infos.get(cell["tag"], {}).get("prepare_utc")
                 # The name holds the start time in whole seconds; 2 s covers
