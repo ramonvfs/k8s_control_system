@@ -374,6 +374,31 @@ class Generators:
         return subprocess.Popen(self.ssh(host) + [cmd], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
+    def start_remote(self, host: str, plants: list[tuple[str, int, dict, str]], tag: str) -> subprocess.Popen:
+        """Starts all plants of a cell on one remote host through a single ssh
+        session: one ssh per plant hits the host's sshd limits (MaxSessions on
+        the shared connection, then MaxStartups) and some plants never start.
+        The script comes on stdin (`bash -s`), so only the plants' command
+        lines hold the cell's path. Each plant writes its exit code to
+        <stem>.exit; the ssh process ends when every plant has ended."""
+        d = shlex.quote(f"{self.work_dir}/{tag}")
+        lines = ["set -u", f"mkdir -p {d}", "cd ~"]
+        for ptype, exp_type, env, stem in plants:
+            lines.append("( env " + " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items())
+                         + f" {shlex.quote(self.bin_dir)}/{ptype} {exp_type} {d}/{stem}.csv"
+                         + f" > {d}/{stem}.log 2>&1; echo $? > {d}/{stem}.exit ) &")
+        lines.append("wait")
+        p = subprocess.Popen(self.ssh(host) + ["bash -s"], stdin=subprocess.PIPE, text=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        p.stdin.write("\n".join(lines) + "\n")
+        p.stdin.close()
+        return p
+
+    def running(self, host: str, tag: str) -> int:
+        """Number of plants of a cell running on a remote host."""
+        out = self.run(host, f"pgrep -f {self._pattern(tag)} | wc -l", check=False)
+        return int(out.strip() or 0)
+
     def _pattern(self, tag: str) -> str:
         # "[/]tmp/..." matches the plants' command lines but not the remote
         # shell running pkill/pgrep, whose own command line holds "[/]".
@@ -426,6 +451,7 @@ def start_plants(cfg: dict, gens: Generators, cell: dict, plant_dir: Path) -> li
                LOG_EVERY=str(pl["log_every"]),
                TELEMETRY=str(pl["telemetry"]))
     procs, client = [], 0
+    remote: dict[str, list] = {}
     for ptype in PLANT_TYPES:
         for _ in range(cell["counts"][ptype]):
             client += 1
@@ -434,9 +460,32 @@ def start_plants(cfg: dict, gens: Generators, cell: dict, plant_dir: Path) -> li
             penv = dict(env, CLIENT_ID=stem)
             if ptype in pl.get("setpoint_step_s", {}):
                 penv["SETPOINT_STEP_S"] = str(pl["setpoint_step_s"][ptype])
-            procs.append((stem, host, gens.start(host, ptype, pl["exp_type"], penv,
-                                                 stem, cell["tag"], plant_dir)))
+            if host == "local":
+                procs.append((stem, host, gens.start(host, ptype, pl["exp_type"], penv,
+                                                     stem, cell["tag"], plant_dir)))
+            else:
+                remote.setdefault(host, []).append((ptype, pl["exp_type"], penv, stem))
+    for host, plants in remote.items():
+        p = gens.start_remote(host, plants, cell["tag"])
+        procs += [(stem, host, p) for *_, stem in plants]
     return procs
+
+
+def check_started(gens: Generators, procs: list[tuple], tag: str, timeout_s: float = 15) -> None:
+    """Raises unless every remote plant of the cell is running."""
+    want: dict[str, int] = {}
+    for _, h, _ in procs:
+        if h != "local":
+            want[h] = want.get(h, 0) + 1
+    deadline = time.time() + timeout_s
+    while want:
+        got = {h: gens.running(h, tag) for h in want}
+        if all(got[h] >= n for h, n in want.items()):
+            return
+        if time.time() > deadline:
+            raise RuntimeError("plants not started: " + ", ".join(
+                f"{h} {got[h]} of {n}" for h, n in want.items() if got[h] < n))
+        time.sleep(1)
 
 
 def run_schedule(kc: Kubectl, cfg: dict, cell: dict, t0: float, path: Path, abort: threading.Event) -> None:
@@ -495,6 +544,7 @@ def run_cell(kc: Kubectl, cfg: dict, gens: Generators, cell: dict, cell_dir: Pat
         info["start_utc"] = utc_str(utc_now())
         t0 = time.time()
         procs = start_plants(cfg, gens, cell, cell_dir / "plants")
+        check_started(gens, procs, cell["tag"])
         sched = threading.Thread(target=run_schedule,
                                  args=(kc, cfg, cell, t0, cell_dir / "scale_actions.csv", abort))
         sched.start()
@@ -502,8 +552,18 @@ def run_cell(kc: Kubectl, cfg: dict, gens: Generators, cell: dict, cell_dir: Pat
         sched.join()
         info["end_utc"] = utc_str(utc_now())
         info["plant_hosts"] = {s: h for s, h, _ in procs}
-        info["plant_exit_codes"] = {s: p.returncode for s, _, p in procs}
         gens.collect(cell["tag"], cell_dir / "plants")
+        codes = {}
+        for stem, h, p in procs:
+            f = cell_dir / "plants" / f"{stem}.exit"
+            if h == "local":
+                codes[stem] = p.returncode
+            elif f.exists() and f.read_text().strip():
+                codes[stem] = int(f.read_text().strip())
+                f.unlink()
+            else:
+                codes[stem] = None     # killed before it could exit (timeout or abort)
+        info["plant_exit_codes"] = codes
         info["status"] = "aborted" if abort.is_set() else "finished"
     except Exception as e:
         info["status"] = f"error: {e}"
@@ -716,6 +776,12 @@ def summarize_cell(cell_dir: Path, info: dict) -> dict:
         "plants": plants,
     }
     w = []
+    want = info.get("M")
+    if want and n_pl != want:
+        w.append(f"{n_pl} plant log(s) for M={want}")
+    bad = {k.rsplit("_", 1)[-1]: v for k, v in (info.get("plant_exit_codes") or {}).items() if v != 0}
+    if bad:
+        w.append(f"plant exit codes {bad}")
     if ctrl_pods and ctrl_rows != ok_total:
         w.append(f"controller rows ({ctrl_rows}) != plant ok replies ({ok_total})")
     if fail_total:
